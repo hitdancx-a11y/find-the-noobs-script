@@ -1,0 +1,183 @@
+-- language: Luau, file: roll_meimei_money_v3.lua, target: Roll a Mei Mei (121673606839724)
+-- GUI primeiro; scan e spam em task.spawn com pcall interno.
+
+print("[RM] inicio")
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local player = Players.LocalPlayer
+
+-- ============ GUI ============
+local pg = player:FindFirstChild("PlayerGui") or player:WaitForChild("PlayerGui", 15)
+if not pg then
+    print("[RM] FATAL: sem PlayerGui")
+    return
+end
+
+local old = pg:FindFirstChild("RM_Money")
+if old then old:Destroy() end
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "RM_Money"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.Parent = pg
+
+local frame = Instance.new("Frame")
+frame.Size = UDim2.new(0, 250, 0, 360)
+frame.Position = UDim2.new(0, 20, 0, 70)
+frame.BackgroundColor3 = Color3.fromRGB(22, 22, 26)
+frame.BorderSizePixel = 0
+frame.Active = true
+frame.Parent = gui
+
+-- drag
+local dragging, dragStart, startPos = false, nil, nil
+frame.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = frame.Position
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then dragging = false end
+        end)
+    end
+end)
+frame.InputChanged:Connect(function(input)
+    if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+        local delta = input.Position - dragStart
+        frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+    end
+end)
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, 0, 0, 28)
+title.BackgroundColor3 = Color3.fromRGB(35, 35, 42)
+title.Text = "Roll a Mei Mei — Money"
+title.TextColor3 = Color3.fromRGB(210, 210, 220)
+title.Font = Enum.Font.GothamBold
+title.TextSize = 12
+title.Parent = frame
+
+local status = Instance.new("TextLabel")
+status.Size = UDim2.new(1, 0, 0, 22)
+status.Position = UDim2.new(0, 0, 1, -24)
+status.BackgroundTransparency = 1
+status.Text = "pronto"
+status.TextColor3 = Color3.fromRGB(140, 140, 155)
+status.Font = Enum.Font.Gotham
+status.TextSize = 11
+status.Parent = frame
+
+print("[RM] GUI base pronta")
+
+-- ============ STATE ============
+local state = { cashRemotes = {}, spamRunning = false, spamCount = 0 }
+
+-- ============ SCAN (isolado) ============
+local function scanCashRemotes()
+    state.cashRemotes = {}
+    local keywords = {"cash","money","coin","dollar","reward","claim","collect","sell","grant","add","earn","mei","roll","place","upgrade","rebirth"}
+    local total = 0
+    local ok, err = pcall(function()
+        for _, desc in ipairs(ReplicatedStorage:GetDescendants()) do
+            if desc:IsA("RemoteFunction") or desc:IsA("RemoteEvent") then
+                total = total + 1
+                local name = desc.Name:lower()
+                local path = desc:GetFullName():lower()
+                for _, kw in ipairs(keywords) do
+                    if name:find(kw) or path:find(kw) then
+                        table.insert(state.cashRemotes, desc)
+                        break
+                    end
+                end
+            end
+        end
+    end)
+    if not ok then print("[RM] erro no scan:", tostring(err)) end
+    print("[RM] remotes totais:", total, "| filtrados:", #state.cashRemotes)
+    for _, r in ipairs(state.cashRemotes) do print("[RM]  ", r:GetFullName()) end
+    return state.cashRemotes
+end
+
+local function fireRemote(remote, ...)
+    local ok, result = pcall(function()
+        if remote:IsA("RemoteFunction") then
+            return remote:InvokeServer(...)
+        else
+            remote:FireServer(...)
+        end
+    end)
+    if not ok then print("[RM] erro:", remote:GetFullName(), tostring(result)) end
+    return ok, result
+end
+
+local function spamLoop()
+    if state.spamRunning then return end
+    state.spamRunning = true
+    state.spamCount = 0
+    print("[RM] spam iniciado")
+    while state.spamRunning do
+        for _, remote in ipairs(state.cashRemotes) do
+            local ok, result = fireRemote(remote)
+            state.spamCount = state.spamCount + 1
+            if ok and result ~= nil then
+                print("[RM] retorno", remote:GetFullName(), ":", tostring(result))
+            end
+        end
+        task.wait(0.1)
+    end
+    print("[RM] spam parado")
+end
+
+-- ============ BOTOES ============
+local y = 34
+local function makeBtn(text, callback)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(0, 220, 0, 30)
+    btn.Position = UDim2.new(0, 15, 0, y)
+    btn.BackgroundColor3 = Color3.fromRGB(45, 45, 58)
+    btn.Text = text
+    btn.TextColor3 = Color3.fromRGB(220, 220, 230)
+    btn.Font = Enum.Font.Gotham
+    btn.TextSize = 12
+    btn.Parent = frame
+    btn.MouseButton1Click:Connect(function()
+        print("[RM] botao:", text)
+        task.spawn(function()
+            local ok, err = pcall(callback, btn)
+            if not ok then print("[RM] erro botao:", tostring(err)) end
+        end)
+    end)
+    y = y + 36
+    return btn
+end
+
+makeBtn("Scan remotes", function() scanCashRemotes() end)
+
+makeBtn("Spam: OFF", function(btn)
+    if #state.cashRemotes == 0 then scanCashRemotes() end
+    state.spamRunning = not state.spamRunning
+    btn.Text = "Spam: " .. (state.spamRunning and "ON" or "OFF")
+    if state.spamRunning then task.spawn(spamLoop) end
+end)
+
+makeBtn("Listar todos os remotes", function()
+    local all = {}
+    for _, desc in ipairs(ReplicatedStorage:GetDescendants()) do
+        if desc:IsA("RemoteFunction") or desc:IsA("RemoteEvent") then
+            table.insert(all, desc:GetFullName())
+        end
+    end
+    print("[RM] === TODOS (" .. #all .. ") ===")
+    for _, n in ipairs(all) do print("[RM]", n) end
+end)
+
+task.spawn(function()
+    while gui.Parent do
+        status.Text = string.format("remotes:%d spam:%d", #state.cashRemotes, state.spamCount)
+        task.wait(0.4)
+    end
+end)
+
+print("[RM] pronto.")
