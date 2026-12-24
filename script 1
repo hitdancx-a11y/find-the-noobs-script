@@ -1,0 +1,141 @@
+-- language: Luau, file: find_noobs_auto.lua, target: Find The Noobs (114366007319125)
+-- Delta Executor. Auto-touch all collectible parts via TouchTransmitter.
+
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+
+local player = Players.LocalPlayer
+local char = player.Character or player.CharacterAdded:Wait()
+local hrp = char:WaitForChild("HumanoidRootPart")
+
+-- CONFIG
+local TOUCH_DELAY = 0.05
+local TELEPORT_BEFORE_TOUCH = true
+local RUN_ONCE = true
+
+local running = false
+local collected = 0
+local touched = {}
+
+-- ============ COLLECT ============
+local function getTouchParts()
+    local parts = {}
+    for _, desc in ipairs(Workspace:GetDescendants()) do
+        if desc:IsA("BasePart") and desc:FindFirstChildOfClass("TouchTransmitter") then
+            table.insert(parts, desc)
+        end
+    end
+    return parts
+end
+
+local function touchPart(part)
+    if not part or not part.Parent then return false end
+    if touched[part] then return false end
+
+    local ok = pcall(function()
+        if TELEPORT_BEFORE_TOUCH and hrp then
+            hrp.CFrame = CFrame.new(part.Position + Vector3.new(0, 3, 0))
+            task.wait(0.02)
+        end
+        firetouchinterest(hrp, part, 0)
+        task.wait(TOUCH_DELAY)
+        firetouchinterest(hrp, part, 1)
+    end)
+
+    if ok then
+        touched[part] = true
+        collected = collected + 1
+    end
+    return ok
+end
+
+local function collectAll()
+    if running then return end
+    running = true
+    collected = 0
+    touched = {}
+
+    local parts = getTouchParts()
+    print(string.format("[FN] found %d touch parts", #parts))
+
+    for i, part in ipairs(parts) do
+        if not running then break end
+        touchPart(part)
+        if i % 20 == 0 then
+            print(string.format("[FN] progress %d/%d", i, #parts))
+        end
+    end
+
+    print(string.format("[FN] done. touched=%d", collected))
+    running = false
+end
+
+-- ============ GUI ============
+local function buildGui()
+    local gui = Instance.new("ScreenGui")
+    gui.Name = "FN_Auto"
+    gui.ResetOnSpawn = false
+    gui.Parent = player:WaitForChild("PlayerGui")
+
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(0, 200, 0, 130)
+    frame.Position = UDim2.new(0, 20, 0, 80)
+    frame.BackgroundColor3 = Color3.fromRGB(22, 22, 26)
+    frame.BorderSizePixel = 0
+    frame.Active = true
+    frame.Draggable = true
+    frame.Parent = gui
+
+    local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(1, 0, 0, 28)
+    title.BackgroundColor3 = Color3.fromRGB(35, 35, 42)
+    title.Text = "Find The Noobs — Auto"
+    title.TextColor3 = Color3.fromRGB(210, 210, 220)
+    title.Font = Enum.Font.GothamBold
+    title.TextSize = 13
+    title.Parent = frame
+
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(0, 170, 0, 36)
+    btn.Position = UDim2.new(0, 15, 0, 40)
+    btn.BackgroundColor3 = Color3.fromRGB(45, 45, 58)
+    btn.Text = "Collect All"
+    btn.TextColor3 = Color3.fromRGB(220, 220, 230)
+    btn.Font = Enum.Font.Gotham
+    btn.TextSize = 14
+    btn.Parent = frame
+    btn.MouseButton1Click:Connect(function()
+        if not running then
+            task.spawn(collectAll)
+        end
+    end)
+
+    local status = Instance.new("TextLabel")
+    status.Size = UDim2.new(1, 0, 0, 24)
+    status.Position = UDim2.new(0, 0, 1, -26)
+    status.BackgroundTransparency = 1
+    status.Text = "ready"
+    status.TextColor3 = Color3.fromRGB(140, 140, 155)
+    status.Font = Enum.Font.Gotham
+    status.TextSize = 11
+    status.Parent = frame
+
+    task.spawn(function()
+        while gui.Parent do
+            status.Text = running and ("running... " .. collected) or ("idle · " .. collected)
+            task.wait(0.3)
+        end
+    end)
+
+    return gui
+end
+
+-- ============ BOOT ============
+buildGui()
+
+if RUN_ONCE then
+    task.spawn(function()
+        task.wait(1)
+        collectAll()
+    end)
+end
